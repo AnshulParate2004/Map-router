@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Route fuel planner</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  >
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e5e4;
+      --panel: #fafaf9;
+      --accent: #1d4ed8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", sans-serif;
+      color: var(--ink);
+      height: 100vh;
+      display: flex;
+    }
+    aside {
+      width: 380px;
+      flex: none;
+      background: var(--panel);
+      border-right: 1px solid var(--line);
+      padding: 20px 18px;
+      overflow: auto;
+    }
+    h1 { font-size: 22px; margin: 0 0 6px; }
+    h2 { font-size: 15px; margin: 8px 0; }
+    p.lead { margin: 0 0 16px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+    input {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid #d6d3d1;
+      border-radius: 8px;
+      font: inherit;
+    }
+    button, .examples button {
+      margin-top: 14px;
+      background: var(--accent);
+      color: white;
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font: inherit;
+      cursor: pointer;
+    }
+    .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .examples button {
+      margin: 0;
+      background: white;
+      color: var(--ink);
+      border: 1px solid #d6d3d1;
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+    #status { min-height: 1.2em; font-size: 13px; color: var(--muted); margin: 12px 0; }
+    #status.error { color: #b91c1c; }
+    .total { font-size: 28px; font-weight: 700; margin: 0; }
+    .meta { color: var(--muted); font-size: 13px; margin: 4px 0 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    #map { flex: 1; min-width: 0; }
+    @media (max-width: 800px) {
+      body { flex-direction: column; height: auto; }
+      aside { width: auto; }
+      #map { height: 70vh; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <h1>Route fuel planner</h1>
+    <p class="lead">Driving route, cheapest fuel stops for a 500-mile tank, and the dollars spent at 10 mpg.</p>
+    <form id="trip">
+      <label for="start">Start</label>
+      <input id="start" name="start" value="{{ start }}" placeholder="Chicago, IL" required>
+      <label for="finish">Finish</label>
+      <input id="finish" name="finish" value="{{ finish }}" placeholder="Denver, CO" required>
+      <button type="submit">Plan route</button>
+    </form>
+    <div class="examples">
+      <button type="button" data-start="Chicago, IL" data-finish="Denver, CO">Chicago to Denver</button>
+      <button type="button" data-start="Dallas, TX" data-finish="Atlanta, GA">Dallas to Atlanta</button>
+      <button type="button" data-start="Chicago, IL" data-finish="Indianapolis, IN">Chicago to Indianapolis</button>
+    </div>
+    <p id="status"></p>
+    <div id="summary" hidden>
+      <h2>Fuel stops</h2>
+      <p class="total" id="cost"></p>
+      <p class="meta" id="trip-meta"></p>
+      <table>
+        <thead>
+          <tr><th>#</th><th>Stop</th><th>Gal</th><th>Cost</th></tr>
+        </thead>
+        <tbody id="stops"></tbody>
+      </table>
+    </div>
+  </aside>
+  <div id="map"></div>
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script>
+    const map = L.map("map").setView([39.8, -98.6], 4);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18,
+      attribution: "&copy; OpenStreetMap"
+    }).addTo(map);
+    const layer = L.layerGroup().addTo(map);
+    const status = document.getElementById("status");
+    const summary = document.getElementById("summary");
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[ch]));
+    }
+
+    function money(value) {
+      return Number(value).toLocaleString("en-US", { style: "currency", currency: "USD" });
+    }
+
+    async function plan(start, finish) {
+      status.className = "";
+      status.textContent = "Planning the route…";
+      summary.hidden = true;
+      document.getElementById("cost").textContent = "";
+      document.getElementById("trip-meta").textContent = "";
+      document.getElementById("stops").replaceChildren();
+      layer.clearLayers();
+      const params = new URLSearchParams({ start, finish });
+      history.replaceState(null, "", "/?" + params.toString());
+      const response = await fetch("/api/route/?" + params.toString());
+      const body = await response.json();
+      if (!response.ok) {
+        status.className = "error";
+        status.textContent = body.error || "The route could not be planned.";
+        return;
+      }
+      const line = L.polyline(body.route.coordinates.map(([lon, lat]) => [lat, lon]), {
+        color: "#1d4ed8", weight: 5, opacity: 0.85
+      }).addTo(layer);
+      L.circleMarker([body.start.lat, body.start.lon], {
+        radius: 7, color: "#15803d", fillColor: "#22c55e", fillOpacity: 1
+      }).bindPopup(escapeHtml(body.start.label)).addTo(layer);
+      L.circleMarker([body.finish.lat, body.finish.lon], {
+        radius: 7, color: "#9f1239", fillColor: "#e11d48", fillOpacity: 1
+      }).bindPopup(escapeHtml(body.finish.label)).addTo(layer);
+      const rows = document.getElementById("stops");
+      rows.replaceChildren();
+      body.fuel.stops.forEach((stop) => {
+        const marker = L.marker([stop.lat, stop.lon]).addTo(layer);
+        marker.bindPopup(
+          `<strong>${stop.stop_number}. ${escapeHtml(stop.name)}</strong><br>` +
+          `${escapeHtml(stop.city)}, ${escapeHtml(stop.state)}<br>` +
+          `${money(stop.price_per_gallon)} / gal · ${stop.gallons} gal · ${money(stop.cost_usd)}<br>` +
+          `${escapeHtml(stop.reason)}`
+        );
+        const row = document.createElement("tr");
+        [stop.stop_number, `${stop.city}, ${stop.state}`, stop.gallons, money(stop.cost_usd)]
+          .forEach((value) => {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            row.appendChild(cell);
+          });
+        rows.appendChild(row);
+      });
+      document.getElementById("cost").textContent = money(body.fuel.total_cost_usd);
+      document.getElementById("trip-meta").textContent =
+        `${body.distance_miles} miles · ${body.fuel.gallons_purchased} gal purchased · ` +
+        `${body.fuel.stops.length} stop${body.fuel.stops.length === 1 ? "" : "s"} · ` +
+        `avg ${money(body.fuel.average_price_paid)}/gal`;
+      summary.hidden = false;
+      status.textContent = "";
+      map.fitBounds(line.getBounds(), { padding: [24, 24] });
+    }
+
+    document.getElementById("trip").addEventListener("submit", (event) => {
+      event.preventDefault();
+      plan(document.getElementById("start").value.trim(), document.getElementById("finish").value.trim());
+    });
+    document.querySelectorAll(".examples button").forEach((button) => {
+      button.addEventListener("click", () => {
+        document.getElementById("start").value = button.dataset.start;
+        document.getElementById("finish").value = button.dataset.finish;
+        plan(button.dataset.start, button.dataset.finish);
+      });
+    });
+
+    const initialStart = document.getElementById("start").value.trim();
+    const initialFinish = document.getElementById("finish").value.trim();
+    if (initialStart && initialFinish) {
+      plan(initialStart, initialFinish);
+    }
+  </script>
+</body>
+</html>

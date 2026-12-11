@@ -1,0 +1,47 @@
+{
+  "info": {
+    "name": "Map Router",
+    "description": "Fuel-stop route API. Start the Django server, then send these requests.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8000/api/health/"
+      }
+    },
+    {
+      "name": "Chicago to Denver",
+      "request": {
+        "method": "POST",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"}
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"Chicago, IL\",\n  \"finish\": \"Denver, CO\"\n}"
+        },
+        "url": "http://127.0.0.1:8000/api/route/"
+      }
+    },
+    {
+      "name": "Dallas to Atlanta",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "http://127.0.0.1:8000/api/route/?start=Dallas,%20TX&finish=Atlanta,%20GA",
+          "protocol": "http",
+          "host": ["127", "0", "0", "1"],
+          "port": "8000",
+          "path": ["api", "route", ""],
+          "query": [
+            {"key": "start", "value": "Dallas, TX"},
+            {"key": "finish", "value": "Atlanta, GA"}
+          ]
+        }
+      }
+    }
+  ]
+}
