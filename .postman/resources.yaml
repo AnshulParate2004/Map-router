@@ -1,0 +1,7 @@
+# Use this workspace to collaborate
+workspace:
+  id: 85111391-00ac-479b-8699-f84e71d3b1c0
+
+localResources:
+  collections:
+    - ../backend/postman/Map-Router.postman_collection.json
